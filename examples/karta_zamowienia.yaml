@@ -1,14 +1,20 @@
 # Dashboard → Edytuj → Dodaj kartę → „Ręcznie” (YAML) → wklej
+# Jedno zamówienie = jeden wiersz; produkty i SKU jeden pod drugim.
 type: markdown
 title: Zamówienia Allegro
 content: |
-  {%- set orders = state_attr('sensor.allegro_zamowienia', 'orders') or [] -%}
+  {%- set icons = {
+    'NEW': 'mdi:star', 'PROCESSING': 'mdi:cog', 'READY_FOR_SHIPMENT': 'mdi:package-variant-closed',
+    'READY_FOR_PICKUP': 'mdi:storefront-outline', 'SENT': 'mdi:truck-delivery', 'PICKED_UP': 'mdi:check-circle',
+    'CANCELLED': 'mdi:close-circle', 'SUSPENDED': 'mdi:pause-circle', 'RETURNED': 'mdi:undo-variant'
+  } -%}
+  {%- set orders = state_attr('sensor.allegro_zamowienia', 'order_groups') or [] -%}
   {%- if orders | count == 0 -%}
   Brak zamówień do wysłania 🎉
   {%- else -%}
-  | Data | Produkt | SKU | Wysyłka |
+  | Data | Produkty | SKU | Wysyłka |
   |:--|:--|:--|:--|
   {% for o in orders -%}
-  | {{ o.date_display }} | {{ o.product | replace('|', '/') }}{% if o.quantity > 1 %} **×{{ o.quantity }}**{% endif %}{% if o.total is not none %}<br><small>{{ '%.2f' | format(o.total) | replace('.', ',') }} zł</small>{% endif %}{% if o.message %}<br>💬 <i>{{ o.message | replace('|', '/') | replace('\n', ' ') }}</i>{% endif %} | **{{ o.sku }}** | {{ o.shipping }}{% if o.dispatch_by %}<br><small>nadaj do {{ o.dispatch_by }}</small>{% endif %} |
+  | <ha-icon icon="{{ icons.get(o.status, 'mdi:help-circle') }}" title="{{ o.status_label }}"></ha-icon> {{ o.date_display }} | {% for i in o['items'] %}{{ i.product | replace('|', '/') }}{% if i.quantity > 1 %} **×{{ i.quantity }}**{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}{% if o.total is not none %}<br><small>{{ '%.2f' | format(o.total) | replace('.', ',') }} zł</small>{% endif %}{% if o.message %}<br>💬 <i>{{ o.message | replace('|', '/') | replace('\n', ' ') }}</i>{% endif %} | {% for i in o['items'] %}**{{ i.sku }}**{% if not loop.last %}<br>{% endif %}{% endfor %} | {{ o.shipping }}{% if o.dispatch_by %}<br><small>nadaj do {{ o.dispatch_by }}</small>{% endif %} |
   {% endfor -%}
   {%- endif %}

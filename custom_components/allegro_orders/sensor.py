@@ -12,7 +12,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import AllegroConfigEntry
 from .const import DOMAIN
-from .coordinator import AllegroOrdersCoordinator
+from .coordinator import AllegroOrdersCoordinator, group_orders
 
 
 async def async_setup_entry(
@@ -30,7 +30,7 @@ class AllegroOrdersSensor(CoordinatorEntity[AllegroOrdersCoordinator], SensorEnt
     _attr_native_unit_of_measurement = "zamówień"
     _attr_state_class = SensorStateClass.MEASUREMENT
     # lista bywa długa – nie zapisujemy jej w historii (recorder)
-    _unrecorded_attributes = frozenset({"orders", "items"})
+    _unrecorded_attributes = frozenset({"orders", "order_groups", "items"})
 
     def __init__(self, coordinator: AllegroOrdersCoordinator, entry: AllegroConfigEntry) -> None:
         super().__init__(coordinator)
@@ -54,6 +54,8 @@ class AllegroOrdersSensor(CoordinatorEntity[AllegroOrdersCoordinator], SensorEnt
         rows = self.coordinator.data or []
         return {
             "orders": rows,
+            # to samo, ale jedno zamówienie = jeden wpis z listą produktów w `items`
+            "order_groups": group_orders(rows),
             "items": sum(r["quantity"] for r in rows),
             "total_value": round(sum(r["total"] or 0 for r in rows), 2),
             "currency": rows[0]["currency"] if rows else "PLN",

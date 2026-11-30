@@ -124,6 +124,9 @@ async def test_full_flow_and_sensor(hass: HomeAssistant, aioclient_mock) -> None
     assert orders[1]["price"] is None and orders[1]["total"] is None
     assert state.attributes["total_value"] == 39.98
     assert first["message"] == "Proszę o fakturę | NIP 123"
+    groups = state.attributes["order_groups"]
+    assert len(groups) == 1 and len(groups[0]["items"]) == 2
+    assert groups[0]["skus"] == ["P1-0042", "BRAK_SKU"] and groups[0]["total"] == 39.98
 
     # zapytanie o zamówienia: filtry + nagłówki
     order_call = [c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1])][-1]
@@ -207,7 +210,9 @@ async def test_card_template(hass: HomeAssistant, aioclient_mock) -> None:
     card = yaml.safe_load((Path(__file__).parent.parent / "examples/karta_zamowienia.yaml").read_text())
     out = Template(card["content"], hass).async_render(parse_result=False)
     print(out)
-    assert "| **P1-0042** |" in out and "**×2**" in out and "**BRAK_SKU**" in out
+    assert "**P1-0042**<br>**BRAK_SKU**" in out and "**×2**" in out
+    assert out.count("<ha-icon ") == 1  # jedno zamówienie = jeden wiersz
+    assert "Kabel bez SKU" in out
 
 
 async def test_flow_without_profile_scope(hass: HomeAssistant, aioclient_mock) -> None:
@@ -260,7 +265,7 @@ async def test_status_select(hass: HomeAssistant, aioclient_mock) -> None:
     assert st.state == "—"
     assert hass.states.get(status_sel).state == "unavailable"
     label = [o for o in st.attributes["options"] if "P1-0042" in o][0]
-    assert "BRAK_SKU" in label  # jedno zamówienie = jedna opcja, oba SKU
+    assert "BRAK_SKU" in label and "Kabel bez SKU" in label  # jedno zamówienie, oba produkty
     await hass.services.async_call("select", "select_option", {"entity_id": order_sel, "option": label}, blocking=True)
     assert hass.states.get(status_sel).state == "Nowe"
 

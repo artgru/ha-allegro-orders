@@ -112,3 +112,28 @@ def flatten_orders(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
             )
     rows.sort(key=lambda r: r["date"] or "", reverse=True)
     return rows
+
+
+ORDER_KEYS = (
+    "order_id", "date", "date_display", "shipping", "pickup_point", "smart",
+    "dispatch_by", "status", "status_label", "buyer", "message", "currency",
+)
+ITEM_KEYS = ("product", "sku", "quantity", "price", "total", "offer_id")
+
+
+def group_orders(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Jedno zamówienie = jeden wpis z listą produktów (`items`); kolejność jak w `rows`."""
+    groups: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        g = groups.get(r["order_id"])
+        if g is None:
+            g = {k: r.get(k) for k in ORDER_KEYS}
+            g["items"] = []
+            groups[r["order_id"]] = g
+        g["items"].append({k: r.get(k) for k in ITEM_KEYS})
+    for g in groups.values():
+        totals = [i["total"] for i in g["items"] if i["total"] is not None]
+        g["total"] = round(sum(totals), 2) if totals else None
+        g["quantity"] = sum(i["quantity"] for i in g["items"])
+        g["skus"] = [i["sku"] for i in g["items"]]
+    return list(groups.values())

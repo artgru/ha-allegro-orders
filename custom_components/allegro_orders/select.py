@@ -10,7 +10,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import AllegroConfigEntry, async_change_status
 from .const import CONF_SETTABLE, DEFAULT_SETTABLE, DOMAIN, FULFILLMENT_LABELS, SETTABLE_STATUSES
-from .coordinator import AllegroOrdersCoordinator
+from .coordinator import AllegroOrdersCoordinator, group_orders
 
 NONE_OPTION = "—"
 
@@ -32,20 +32,21 @@ async def async_setup_entry(
     async_add_entities([order_select, AllegroStatusSelect(coordinator, entry, order_select)])
 
 
+def _short(text: str, n: int) -> str:
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
 def _orders(coordinator: AllegroOrdersCoordinator) -> dict[str, dict]:
-    """Etykieta → dane zamówienia (jedna pozycja na zamówienie, produkty sklejone)."""
-    out: dict[str, dict] = {}
-    for r in coordinator.data or []:
-        oid = r["order_id"]
-        existing = next((v for v in out.values() if v["order_id"] == oid), None)
-        if existing:
-            existing["skus"].append(r["sku"])
-            continue
-        out[oid] = {"order_id": oid, "status": r["status"], "date": r["date_display"], "skus": [r["sku"]], "product": r["product"]}
+    """Etykieta → zamówienie. Wszystkie produkty zamówienia w etykiecie."""
     labels: dict[str, dict] = {}
-    for o in out.values():
-        label = f"{o['date']} · {', '.join(o['skus'])} · {o['product'][:40]}"
-        while label in labels:  # identyczne etykiety – dopisz końcówkę numeru
+    for o in group_orders(coordinator.data or []):
+        names = [i["product"] for i in o["items"]]
+        n = 40 if len(names) == 1 else 22
+        products = " + ".join(_short(x, n) for x in names[:3])
+        if len(names) > 3:
+            products += f" + {len(names) - 3} więcej"
+        label = f"{o['date_display']} · {', '.join(o['skus'])} · {products}"
+        while label in labels:
             label += f" #{o['order_id'][:6]}"
         labels[label] = o
     return labels
