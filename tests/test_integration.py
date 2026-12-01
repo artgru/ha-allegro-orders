@@ -210,7 +210,7 @@ async def test_card_template(hass: HomeAssistant, aioclient_mock) -> None:
     card = yaml.safe_load((Path(__file__).parent.parent / "examples/karta_zamowienia.yaml").read_text())
     out = Template(card["content"], hass).async_render(parse_result=False)
     print(out)
-    assert "**P1-0042**<br>**BRAK_SKU**" in out and "**×2**" in out
+    assert "**P1-0042**<br>**BRAK_SKU**" in out and "**×2**" in out and "39,98 zł" in out
     assert out.count("<ha-icon ") == 1  # jedno zamówienie = jeden wiersz
     assert "Kabel bez SKU" in out
 

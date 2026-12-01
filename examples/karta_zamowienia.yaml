@@ -1,20 +1,27 @@
 # Dashboard → Edytuj → Dodaj kartę → „Ręcznie” (YAML) → wklej
-# Jedno zamówienie = jeden wiersz; produkty i SKU jeden pod drugim.
+# Jedno zamówienie = dwa wiersze: produkty/SKU/wysyłka + status, kwota, termin nadania.
 type: markdown
 title: Zamówienia Allegro
 content: |
   {%- set icons = {
-    'NEW': 'mdi:star', 'PROCESSING': 'mdi:cog', 'READY_FOR_SHIPMENT': 'mdi:package-variant-closed',
-    'READY_FOR_PICKUP': 'mdi:storefront-outline', 'SENT': 'mdi:truck-delivery', 'PICKED_UP': 'mdi:check-circle',
-    'CANCELLED': 'mdi:close-circle', 'SUSPENDED': 'mdi:pause-circle', 'RETURNED': 'mdi:undo-variant'
+    'NEW': 'mdi:star',
+    'PROCESSING': 'mdi:cog',
+    'READY_FOR_SHIPMENT': 'mdi:package-variant-closed',
+    'READY_FOR_PICKUP': 'mdi:storefront-outline',
+    'SENT': 'mdi:truck-delivery',
+    'PICKED_UP': 'mdi:check-circle',
+    'CANCELLED': 'mdi:close-circle',
+    'SUSPENDED': 'mdi:pause-circle',
+    'RETURNED': 'mdi:undo-variant'
   } -%}
   {%- set orders = state_attr('sensor.allegro_zamowienia', 'order_groups') or [] -%}
   {%- if orders | count == 0 -%}
   Brak zamówień do wysłania 🎉
   {%- else -%}
-  | Data | Produkty | SKU | Wysyłka |
-  |:--|:--|:--|:--|
+  | Data | Produkt | SKU | Wysyłka |
+  |:--|--|--|--|
   {% for o in orders -%}
-  | <ha-icon icon="{{ icons.get(o.status, 'mdi:help-circle') }}" title="{{ o.status_label }}"></ha-icon> {{ o.date_display }} | {% for i in o['items'] %}{{ i.product | replace('|', '/') }}{% if i.quantity > 1 %} **×{{ i.quantity }}**{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}{% if o.total is not none %}<br><small>{{ '%.2f' | format(o.total) | replace('.', ',') }} zł</small>{% endif %}{% if o.message %}<br>💬 <i>{{ o.message | replace('|', '/') | replace('\n', ' ') }}</i>{% endif %} | {% for i in o['items'] %}**{{ i.sku }}**{% if not loop.last %}<br>{% endif %}{% endfor %} | {{ o.shipping }}{% if o.dispatch_by %}<br><small>nadaj do {{ o.dispatch_by }}</small>{% endif %} |
+  | {{ o.date_display }} | {% for i in o['items'] %}{{ i.product | replace('|', '/') }}{% if i.quantity > 1 %} **×{{ i.quantity }}**{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}{% if o.message %}<br>💬 <i>{{ o.message | replace('|', '/') | replace('\n', ' ') }}</i>{% endif %} | {% for i in o['items'] %}**{{ i.sku }}**{% if not loop.last %}<br>{% endif %}{% endfor %} | {{ o.shipping }} |
+  | <ha-icon icon="{{ icons.get(o.status, 'mdi:help-circle') }}" title="{{ o.status_label }}"></ha-icon> | {% if o.total is not none %}{{ '%.2f' | format(o.total) | replace('.', ',') }} zł{% endif %} | | {% if o.dispatch_by %}**{{ o.dispatch_by }}**{% endif %} |
   {% endfor -%}
   {%- endif %}
