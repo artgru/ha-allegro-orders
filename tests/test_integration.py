@@ -312,3 +312,25 @@ async def test_status_select_limited(hass: HomeAssistant, aioclient_mock) -> Non
     aioclient_mock.put(f"{API}/order/checkout-forms/29b6a6e0-aaaa/fulfillment", status=204)
     await hass.services.async_call("select", "select_option", {"entity_id": status_sel, "option": "Nowe"}, blocking=True)
     assert not [c for c in aioclient_mock.mock_calls if c[0] == "PUT"]  # bez zmiany
+
+
+async def test_status_sticks_while_allegro_lags(hass: HomeAssistant, aioclient_mock) -> None:
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    await _setup_with_order(hass, aioclient_mock)  # Allegro cały czas zwraca NEW (opóźnienie)
+    order_sel, status_sel = "select.allegro_wybrane_zamowienie", "select.allegro_status_zamowienia"
+    label = [o for o in hass.states.get(order_sel).attributes["options"] if "P1-0042" in o][0]
+    await hass.services.async_call("select", "select_option", {"entity_id": order_sel, "option": label}, blocking=True)
+    aioclient_mock.put(f"{API}/order/checkout-forms/29b6a6e0-aaaa/fulfillment", status=204)
+    await hass.services.async_call("select", "select_option", {"entity_id": status_sel, "option": "W realizacji"}, blocking=True)
+    assert hass.states.get(status_sel).state == "W realizacji"
+    calls_before = len([c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1]) and c[0] == "GET"])
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=25))
+    await hass.async_block_till_done()
+    calls_after = len([c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1]) and c[0] == "GET"])
+    assert calls_after > calls_before  # opóźnione odświeżenie się wykonało
+    assert hass.states.get(status_sel).state == "W realizacji"  # mimo starego statusu z API
+    sensor_rows = hass.states.get("sensor.allegro_zamowienia").attributes["orders"]
+    assert all(r["status"] == "PROCESSING" for r in sensor_rows)

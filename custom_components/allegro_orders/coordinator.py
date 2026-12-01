@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import logging
+import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -28,6 +29,8 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+PENDING_SECONDS = 180
+
 
 class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
     """Pobiera zamówienia i spłaszcza je do listy pozycji (produkt + SKU)."""
@@ -44,6 +47,28 @@ class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             update_interval=timedelta(minutes=max(1, minutes)),
         )
         self.client = client
+        # order_id → (nowy status, do kiedy go trzymać). Allegro pokazuje zmieniony status
+        # na liście zamówień z opóźnieniem – bez tego select „cofał się” po zmianie.
+        self._pending: dict[str, tuple[str, float]] = {}
+
+    def set_pending_status(self, order_id: str, status: str) -> None:
+        """Po udanej zmianie: od razu pokaż nowy status i trzymaj go, aż Allegro go potwierdzi."""
+        self._pending[order_id] = (status, time.monotonic() + PENDING_SECONDS)
+        if self.data is not None:
+            self.async_set_updated_data(self._apply_pending([dict(r) for r in self.data]))
+
+    def _apply_pending(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        now = time.monotonic()
+        api_status = {r["order_id"]: r["status"] for r in rows}
+        for oid, (status, until) in list(self._pending.items()):
+            if now > until or api_status.get(oid) == status:
+                del self._pending[oid]  # Allegro już potwierdziło albo minął czas
+        for r in rows:
+            pending = self._pending.get(r["order_id"])
+            if pending:
+                r["status"] = pending[0]
+                r["status_label"] = FULFILLMENT_LABELS.get(pending[0], pending[0])
+        return rows
 
     async def _async_update_data(self) -> list[dict[str, Any]]:
         opts = self.config_entry.options
@@ -57,7 +82,7 @@ class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             raise ConfigEntryAuthFailed(str(err)) from err
         except AllegroError as err:
             raise UpdateFailed(str(err)) from err
-        return flatten_orders(forms)
+        return self._apply_pending(flatten_orders(forms))
 
 
 def _local(ts: str | None):

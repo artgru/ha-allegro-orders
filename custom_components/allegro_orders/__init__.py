@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
 
 from .api import AllegroAuth, AllegroClient, AllegroError
@@ -66,7 +67,13 @@ async def async_change_status(coordinator: AllegroOrdersCoordinator, order_id: s
         await coordinator.client.set_fulfillment(order_id, status)
     except AllegroError as err:
         raise HomeAssistantError(str(err)) from err
-    await coordinator.async_request_refresh()
+    coordinator.set_pending_status(order_id, status)
+
+    # Allegro odświeża listę zamówień z opóźnieniem – doczytaj ją po chwili
+    async def _later(_now) -> None:
+        await coordinator.async_request_refresh()
+
+    async_call_later(coordinator.hass, 20, _later)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AllegroConfigEntry) -> bool:
