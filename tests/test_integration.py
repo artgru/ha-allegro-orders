@@ -53,6 +53,13 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 
 @pytest.fixture(autouse=True)
+def no_shipments(aioclient_mock):
+    """Domyślnie zamówienia nie mają jeszcze przesyłek."""
+    aioclient_mock.get(f"{API}/order/checkout-forms/29b6a6e0-aaaa/shipments", json={"shipments": []})
+    yield
+
+
+@pytest.fixture(autouse=True)
 def fast_sleep():
     async def _no_sleep(_):
         return None
@@ -129,7 +136,7 @@ async def test_full_flow_and_sensor(hass: HomeAssistant, aioclient_mock) -> None
     assert groups[0]["skus"] == ["P1-0042", "BRAK_SKU"] and groups[0]["total"] == 39.98
 
     # zapytanie o zamówienia: filtry + nagłówki
-    order_call = [c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1])][-1]
+    order_call = [c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1]) and "shipments" not in str(c[1]) and "/fulfillment" not in str(c[1])][-1]
     q = str(order_call[1])
     assert "fulfillment.status=NEW" in q and "fulfillment.status=PROCESSING" in q
     assert "status=READY_FOR_PROCESSING" in q
@@ -190,7 +197,7 @@ async def test_options(hass: HomeAssistant, aioclient_mock) -> None:
     await hass.async_block_till_done()
     # ORDER ma status NEW → po zmianie filtra na SENT lista pusta (filtr lokalny też działa)
     assert hass.states.get("sensor.allegro_zamowienia").state == "0"
-    q = str([c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1])][-1][1])
+    q = str([c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1]) and "shipments" not in str(c[1]) and "/fulfillment" not in str(c[1])][-1][1])
     assert "fulfillment.status=SENT" in q and "READY_FOR_PROCESSING" not in q
 
 
@@ -334,3 +341,33 @@ async def test_status_sticks_while_allegro_lags(hass: HomeAssistant, aioclient_m
     assert hass.states.get(status_sel).state == "W realizacji"  # mimo starego statusu z API
     sensor_rows = hass.states.get("sensor.allegro_zamowienia").attributes["orders"]
     assert all(r["status"] == "PROCESSING" for r in sensor_rows)
+
+
+async def test_tracking(hass: HomeAssistant, aioclient_mock) -> None:
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        f"{API}/order/checkout-forms/29b6a6e0-aaaa/shipments",
+        json={"shipments": [{"id": "s1", "waybill": "6200001", "carrierId": "INPOST", "carrierName": "InPost"}]},
+    )
+    aioclient_mock.get(
+        f"{API}/order/carriers/INPOST/tracking",
+        json={"carrierId": "INPOST", "waybills": [{"waybill": "6200001", "trackingDetails": {"statuses": [
+            {"occurredAt": "2026-12-14T08:00:00Z", "code": "PENDING", "description": "Przygotowana"},
+            {"occurredAt": "2026-12-14T12:00:00Z", "code": "IN_TRANSIT", "description": "Nadana w paczkomacie"},
+        ]}}]},
+    )
+    await _setup_with_order(hass, aioclient_mock)
+    groups = hass.states.get("sensor.allegro_zamowienia").attributes["order_groups"]
+    g = groups[0]
+    assert g["waybill"] == "6200001" and g["carrier"] == "InPost"
+    assert g["tracking_status"] == "IN_TRANSIT" and g["tracking_label"] == "Nadana w paczkomacie"
+    track_call = [c for c in aioclient_mock.mock_calls if "tracking" in str(c[1])][0]
+    assert "waybill=6200001" in str(track_call[1])
+
+
+async def test_tracking_forbidden_does_not_break(hass: HomeAssistant, aioclient_mock) -> None:
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/order/checkout-forms/29b6a6e0-aaaa/shipments", status=403, json={})
+    await _setup_with_order(hass, aioclient_mock)
+    st = hass.states.get("sensor.allegro_zamowienia")
+    assert st.state == "1" and st.attributes["order_groups"][0]["tracking_status"] is None

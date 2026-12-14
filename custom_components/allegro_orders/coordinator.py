@@ -13,7 +13,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import AllegroAuthError, AllegroClient, AllegroError
+from .api import AllegroAuthError, AllegroClient, AllegroError, AllegroForbidden
 from .const import (
     CONF_FULFILLMENT,
     CONF_MAX_ORDERS,
@@ -30,6 +30,20 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 PENDING_SECONDS = 180
+SHIPMENTS_CACHE_SECONDS = 600  # lista przesyłek zamówienia zmienia się rzadko
+
+# Statusy śledzenia Allegro – opis i ikona do karty
+TRACKING_LABELS = {
+    "PENDING": "Oczekuje na nadanie",
+    "IN_TRANSIT": "W drodze",
+    "RELEASED_FOR_DELIVERY": "Wydana do doręczenia",
+    "OUT_FOR_DELIVERY": "Wydana do doręczenia",
+    "AVAILABLE_FOR_PICKUP": "Czeka na odbiór przez kupującego",
+    "NOTICE_LEFT": "Awizo",
+    "DELIVERED": "Doręczona",
+    "RETURNED": "Zwrócona",
+    "ISSUE": "Problem z przesyłką",
+}
 
 
 class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
@@ -50,6 +64,9 @@ class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # order_id → (nowy status, do kiedy go trzymać). Allegro pokazuje zmieniony status
         # na liście zamówień z opóźnieniem – bez tego select „cofał się” po zmianie.
         self._pending: dict[str, tuple[str, float]] = {}
+        # order_id → (przesyłki, kiedy pobrane)
+        self._shipments: dict[str, tuple[list[dict[str, Any]], float]] = {}
+        self._tracking_disabled = False
 
     def set_pending_status(self, order_id: str, status: str) -> None:
         """Po udanej zmianie: od razu pokaż nowy status i trzymaj go, aż Allegro go potwierdzi."""
@@ -82,7 +99,58 @@ class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             raise ConfigEntryAuthFailed(str(err)) from err
         except AllegroError as err:
             raise UpdateFailed(str(err)) from err
-        return self._apply_pending(flatten_orders(forms))
+        rows = flatten_orders(forms)
+        if not self._tracking_disabled:
+            try:
+                await self._add_tracking(rows)
+            except AllegroForbidden as err:
+                # brak uprawnienia do przesyłek – lista zamówień działa dalej bez śledzenia
+                _LOGGER.warning("Allegro: śledzenie przesyłek wyłączone: %s", err)
+                self._tracking_disabled = True
+            except AllegroError as err:
+                _LOGGER.debug("Allegro: nie udało się pobrać śledzenia: %s", err)
+        return self._apply_pending(rows)
+
+    async def _add_tracking(self, rows: list[dict[str, Any]]) -> None:
+        now = time.monotonic()
+        order_ids = list(dict.fromkeys(r["order_id"] for r in rows))
+        # zapomnij zamówienia, których już nie ma na liście
+        self._shipments = {k: v for k, v in self._shipments.items() if k in order_ids}
+        for oid in order_ids:
+            cached = self._shipments.get(oid)
+            if cached and now - cached[1] < SHIPMENTS_CACHE_SECONDS:
+                continue
+            self._shipments[oid] = (await self.client.get_shipments(oid), now)
+
+        by_carrier: dict[str, list[str]] = {}
+        for shipments, _ in self._shipments.values():
+            for sh in shipments:
+                if sh.get("waybill") and sh.get("carrierId"):
+                    by_carrier.setdefault(sh["carrierId"], []).append(sh["waybill"])
+        tracking: dict[str, dict[str, Any]] = {}
+        for carrier, waybills in by_carrier.items():
+            try:
+                tracking.update(await self.client.get_tracking(carrier, waybills))
+            except AllegroForbidden:
+                raise
+            except AllegroError as err:
+                _LOGGER.debug("Allegro: śledzenie %s: %s", carrier, err)
+
+        for r in rows:
+            shipments = (self._shipments.get(r["order_id"]) or ([], 0))[0]
+            sh = shipments[-1] if shipments else None  # najnowsza przesyłka zamówienia
+            if not sh:
+                continue
+            r["waybill"] = sh.get("waybill")
+            r["carrier"] = sh.get("carrierName") or sh.get("carrierId")
+            statuses = (tracking.get(str(sh.get("waybill"))) or {}).get("statuses") or []
+            if statuses:
+                last = max(statuses, key=lambda x: x.get("occurredAt") or "")
+                code = last.get("code") or ""
+                at = _local(last.get("occurredAt"))
+                r["tracking_status"] = code
+                r["tracking_label"] = last.get("description") or TRACKING_LABELS.get(code, code)
+                r["tracking_at"] = at.strftime("%d.%m %H:%M") if at else None
 
 
 def _local(ts: str | None):
@@ -133,6 +201,11 @@ def flatten_orders(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "status_label": FULFILLMENT_LABELS.get(status, status),
                     "buyer": buyer,
                     "message": message,
+                    "waybill": None,
+                    "carrier": None,
+                    "tracking_status": None,
+                    "tracking_label": None,
+                    "tracking_at": None,
                 }
             )
     rows.sort(key=lambda r: r["date"] or "", reverse=True)
@@ -142,6 +215,7 @@ def flatten_orders(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
 ORDER_KEYS = (
     "order_id", "date", "date_display", "shipping", "pickup_point", "smart",
     "dispatch_by", "status", "status_label", "buyer", "message", "currency",
+    "waybill", "carrier", "tracking_status", "tracking_label", "tracking_at",
 )
 ITEM_KEYS = ("product", "sku", "quantity", "price", "total", "offer_id")
 

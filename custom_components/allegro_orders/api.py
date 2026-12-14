@@ -192,6 +192,8 @@ class AllegroClient:
                     text = await resp.text()
                     if resp.status == 401:
                         raise AllegroAuthError("Allegro odrzuciło token.")
+                    if resp.status == 403:
+                        raise AllegroForbidden(f"GET {path} → 403: {text[:300]}")
                     if resp.status != 200:
                         raise AllegroError(f"GET {path} → {resp.status}: {text[:300]}")
                     return await resp.json(content_type=None)
@@ -234,6 +236,23 @@ class AllegroClient:
     async def set_fulfillment(self, order_id: str, status: str) -> None:
         """Zmiana statusu realizacji zamówienia (Moja sprzedaż)."""
         await self.put(f"/order/checkout-forms/{order_id}/fulfillment", {"status": status})
+
+    async def get_shipments(self, order_id: str) -> list[dict[str, Any]]:
+        """Przesyłki dodane do zamówienia (numer nadania + przewoźnik)."""
+        data = await self.get(f"/order/checkout-forms/{order_id}/shipments")
+        return data.get("shipments") or []
+
+    async def get_tracking(self, carrier_id: str, waybills: list[str]) -> dict[str, dict[str, Any]]:
+        """Historia statusów przesyłek jednego przewoźnika (do 20 numerów na zapytanie)."""
+        out: dict[str, dict[str, Any]] = {}
+        for i in range(0, len(waybills), 20):
+            chunk = waybills[i : i + 20]
+            data = await self.get(
+                f"/order/carriers/{carrier_id}/tracking", [("waybill", w) for w in chunk]
+            )
+            for wb in data.get("waybills") or []:
+                out[str(wb.get("waybill"))] = wb.get("trackingDetails") or {}
+        return out
 
     async def get_me(self) -> dict[str, Any]:
         return await self.get("/me")
