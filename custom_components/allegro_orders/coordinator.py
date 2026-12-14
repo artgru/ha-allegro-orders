@@ -34,7 +34,7 @@ SHIPMENTS_CACHE_SECONDS = 600  # lista przesyłek zamówienia zmienia się rzadk
 
 # Statusy śledzenia Allegro – opis i ikona do karty
 TRACKING_LABELS = {
-    "PENDING": "Oczekuje na nadanie",
+    "PENDING": "Nadana – czeka na kuriera",
     "IN_TRANSIT": "W drodze",
     "RELEASED_FOR_DELIVERY": "Wydana do doręczenia",
     "OUT_FOR_DELIVERY": "Wydana do doręczenia",
@@ -149,7 +149,8 @@ class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
                 code = last.get("code") or ""
                 at = _local(last.get("occurredAt"))
                 r["tracking_status"] = code
-                r["tracking_label"] = last.get("description") or TRACKING_LABELS.get(code, code)
+                r["tracking_label"] = TRACKING_LABELS.get(code) or last.get("description") or code
+                r["tracking_description"] = last.get("description")  # oryginalny opis przewoźnika
                 r["tracking_at"] = at.strftime("%d.%m %H:%M") if at else None
 
 
@@ -205,6 +206,7 @@ def flatten_orders(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "carrier": None,
                     "tracking_status": None,
                     "tracking_label": None,
+                    "tracking_description": None,
                     "tracking_at": None,
                 }
             )
@@ -215,7 +217,7 @@ def flatten_orders(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
 ORDER_KEYS = (
     "order_id", "date", "date_display", "shipping", "pickup_point", "smart",
     "dispatch_by", "status", "status_label", "buyer", "message", "currency",
-    "waybill", "carrier", "tracking_status", "tracking_label", "tracking_at",
+    "waybill", "carrier", "tracking_status", "tracking_label", "tracking_description", "tracking_at",
 )
 ITEM_KEYS = ("product", "sku", "quantity", "price", "total", "offer_id")
 

@@ -360,7 +360,7 @@ async def test_tracking(hass: HomeAssistant, aioclient_mock) -> None:
     groups = hass.states.get("sensor.allegro_zamowienia").attributes["order_groups"]
     g = groups[0]
     assert g["waybill"] == "6200001" and g["carrier"] == "InPost"
-    assert g["tracking_status"] == "IN_TRANSIT" and g["tracking_label"] == "Nadana w paczkomacie"
+    assert g["tracking_status"] == "IN_TRANSIT" and g["tracking_label"] == "W drodze" and g["tracking_description"] == "Nadana w paczkomacie"
     track_call = [c for c in aioclient_mock.mock_calls if "tracking" in str(c[1])][0]
     assert "waybill=6200001" in str(track_call[1])
 

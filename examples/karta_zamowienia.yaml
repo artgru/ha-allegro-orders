@@ -15,7 +15,7 @@ content: |
     'RETURNED': 'mdi:undo-variant'
   } -%}
   {%- set track = {
-    'PENDING': 'mdi:clock-outline',
+    'PENDING': 'mdi:package-variant-closed-check',
     'IN_TRANSIT': 'mdi:truck-fast',
     'RELEASED_FOR_DELIVERY': 'mdi:truck-delivery-outline',
     'OUT_FOR_DELIVERY': 'mdi:truck-delivery-outline',
