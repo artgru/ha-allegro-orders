@@ -17,7 +17,7 @@ Dane aplikacji podajesz w formularzu, więc **nie ma ich w repozytorium** (repo 
 
 `sensor.allegro_zamowienia`
 - stan: liczba zamówień spełniających filtr,
-- atrybut `orders`: lista pozycji (`date`, `date_display`, `product`, `sku`, `quantity`, `price` (cena za sztukę), `total` (cena × sztuki), `currency`, `shipping`, `pickup_point`, `dispatch_by`, `status_label`, `buyer`, `message` (komentarz kupującego), `order_id`, `offer_id`, `smart`),
+- atrybut `orders`: lista pozycji (`date`, `date_display`, `product`, `sku`, `quantity`, `image` (miniatura zdjęcia oferty), `price` (cena za sztukę), `total` (cena × sztuki), `currency`, `shipping`, `pickup_point`, `dispatch_by`, `status_label`, `buyer`, `message` (komentarz kupującego), `order_id`, `offer_id`, `smart`),
 - atrybut `order_groups`: te same dane pogrupowane po zamówieniu (produkty w `items`, plus `skus`, `total`),
 - w zamówieniach z nadaną przesyłką: `waybill`, `carrier`, `tracking_status` (kod Allegro, np. `IN_TRANSIT`), `tracking_label` (opis po polsku), `tracking_description` (oryginalny opis przewoźnika), `tracking_at`,
 - atrybut `items`: łączna liczba sztuk,

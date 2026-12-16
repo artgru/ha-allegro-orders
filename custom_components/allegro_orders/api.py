@@ -254,6 +254,15 @@ class AllegroClient:
                 out[str(wb.get("waybill"))] = wb.get("trackingDetails") or {}
         return out
 
+    async def get_offer_image(self, offer_id: str) -> str | None:
+        """Adres pierwszego zdjęcia oferty (publiczne API, zakres sale:offers:read)."""
+        data = await self.get(f"/sale/product-offers/{offer_id}")
+        images = data.get("images") or []
+        if not images:
+            return None
+        first = images[0]
+        return first.get("url") if isinstance(first, dict) else str(first)
+
     async def get_me(self) -> dict[str, Any]:
         return await self.get("/me")
 

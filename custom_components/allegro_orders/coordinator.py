@@ -30,7 +30,9 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 PENDING_SECONDS = 180
-SHIPMENTS_CACHE_SECONDS = 600  # lista przesyłek zamówienia zmienia się rzadko
+SHIPMENTS_CACHE_SECONDS = 600
+IMAGE_CACHE_SECONDS = 24 * 3600  # zdjęcie oferty zmienia się rzadko
+IMAGE_SIZE = "s128"  # miniatura z CDN Allegro (zamiast /original/)  # lista przesyłek zamówienia zmienia się rzadko
 
 # Statusy śledzenia Allegro – opis i ikona do karty
 TRACKING_LABELS = {
@@ -67,6 +69,9 @@ class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # order_id → (przesyłki, kiedy pobrane)
         self._shipments: dict[str, tuple[list[dict[str, Any]], float]] = {}
         self._tracking_disabled = False
+        # offer_id → (url miniatury lub None, kiedy pobrane)
+        self._images: dict[str, tuple[str | None, float]] = {}
+        self._images_disabled = False
 
     def set_pending_status(self, order_id: str, status: str) -> None:
         """Po udanej zmianie: od razu pokaż nowy status i trzymaj go, aż Allegro go potwierdzi."""
@@ -109,7 +114,33 @@ class AllegroOrdersCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
                 self._tracking_disabled = True
             except AllegroError as err:
                 _LOGGER.debug("Allegro: nie udało się pobrać śledzenia: %s", err)
+        if not self._images_disabled:
+            try:
+                await self._add_images(rows)
+            except AllegroForbidden as err:
+                _LOGGER.warning("Allegro: zdjęcia ofert wyłączone (brak uprawnienia do ofert): %s", err)
+                self._images_disabled = True
         return self._apply_pending(rows)
+
+    async def _add_images(self, rows: list[dict[str, Any]]) -> None:
+        now = time.monotonic()
+        for offer_id in dict.fromkeys(r["offer_id"] for r in rows if r.get("offer_id")):
+            cached = self._images.get(offer_id)
+            if cached and now - cached[1] < IMAGE_CACHE_SECONDS:
+                continue
+            try:
+                url = await self.client.get_offer_image(offer_id)
+            except AllegroForbidden:
+                raise
+            except AllegroError as err:
+                # np. oferta usunięta – nie pytaj o nią przy każdym odświeżeniu
+                _LOGGER.debug("Allegro: zdjęcie oferty %s: %s", offer_id, err)
+                url = None
+            if url:
+                url = url.replace("/original/", f"/{IMAGE_SIZE}/")
+            self._images[offer_id] = (url, now)
+        for r in rows:
+            r["image"] = (self._images.get(r.get("offer_id")) or (None, 0))[0]
 
     async def _add_tracking(self, rows: list[dict[str, Any]]) -> None:
         now = time.monotonic()
@@ -189,6 +220,7 @@ def flatten_orders(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "date_display": bought.strftime("%d.%m %H:%M") if bought else "",
                     "product": offer.get("name") or "",
                     "offer_id": offer.get("id"),
+                    "image": None,
                     "sku": sku or "BRAK_SKU",
                     "quantity": qty,
                     "price": unit,
@@ -219,7 +251,7 @@ ORDER_KEYS = (
     "dispatch_by", "status", "status_label", "buyer", "message", "currency",
     "waybill", "carrier", "tracking_status", "tracking_label", "tracking_description", "tracking_at",
 )
-ITEM_KEYS = ("product", "sku", "quantity", "price", "total", "offer_id")
+ITEM_KEYS = ("product", "sku", "quantity", "price", "total", "offer_id", "image")
 
 
 def group_orders(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

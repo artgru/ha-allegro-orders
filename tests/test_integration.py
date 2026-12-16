@@ -54,8 +54,13 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 @pytest.fixture(autouse=True)
 def no_shipments(aioclient_mock):
-    """Domyślnie zamówienia nie mają jeszcze przesyłek."""
+    """Domyślnie zamówienia nie mają jeszcze przesyłek; oferty mają zdjęcie."""
     aioclient_mock.get(f"{API}/order/checkout-forms/29b6a6e0-aaaa/shipments", json={"shipments": []})
+    aioclient_mock.get(
+        f"{API}/sale/product-offers/18859203327",
+        json={"images": ["https://a.allegroimg.com/original/11aa/abc"]},
+    )
+    aioclient_mock.get(f"{API}/sale/product-offers/18859203328", status=404, json={})
     yield
 
 
@@ -134,9 +139,11 @@ async def test_full_flow_and_sensor(hass: HomeAssistant, aioclient_mock) -> None
     groups = state.attributes["order_groups"]
     assert len(groups) == 1 and len(groups[0]["items"]) == 2
     assert groups[0]["skus"] == ["P1-0042", "BRAK_SKU"] and groups[0]["total"] == 39.98
+    assert groups[0]["items"][0]["image"] == "https://a.allegroimg.com/s128/11aa/abc"
+    assert groups[0]["items"][1]["image"] is None
 
     # zapytanie o zamówienia: filtry + nagłówki
-    order_call = [c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1]) and "shipments" not in str(c[1]) and "/fulfillment" not in str(c[1])][-1]
+    order_call = [c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1]) and "shipments" not in str(c[1]) and "product-offers" not in str(c[1]) and "/fulfillment" not in str(c[1])][-1]
     q = str(order_call[1])
     assert "fulfillment.status=NEW" in q and "fulfillment.status=PROCESSING" in q
     assert "status=READY_FOR_PROCESSING" in q
@@ -197,7 +204,7 @@ async def test_options(hass: HomeAssistant, aioclient_mock) -> None:
     await hass.async_block_till_done()
     # ORDER ma status NEW → po zmianie filtra na SENT lista pusta (filtr lokalny też działa)
     assert hass.states.get("sensor.allegro_zamowienia").state == "0"
-    q = str([c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1]) and "shipments" not in str(c[1]) and "/fulfillment" not in str(c[1])][-1][1])
+    q = str([c for c in aioclient_mock.mock_calls if "checkout-forms" in str(c[1]) and "shipments" not in str(c[1]) and "product-offers" not in str(c[1]) and "/fulfillment" not in str(c[1])][-1][1])
     assert "fulfillment.status=SENT" in q and "READY_FOR_PROCESSING" not in q
 
 
@@ -220,6 +227,7 @@ async def test_card_template(hass: HomeAssistant, aioclient_mock) -> None:
     assert "**P1-0042**<br>**BRAK_SKU**" in out and "**×2**" in out and "39,98 zł" in out
     assert out.count("<ha-icon ") == 1  # jedno zamówienie = jeden wiersz
     assert "Kabel bez SKU" in out
+    assert '<img src="https://a.allegroimg.com/s128/11aa/abc"' in out
 
 
 async def test_flow_without_profile_scope(hass: HomeAssistant, aioclient_mock) -> None:
@@ -345,6 +353,8 @@ async def test_status_sticks_while_allegro_lags(hass: HomeAssistant, aioclient_m
 
 async def test_tracking(hass: HomeAssistant, aioclient_mock) -> None:
     aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/sale/product-offers/18859203327", json={"images": []})
+    aioclient_mock.get(f"{API}/sale/product-offers/18859203328", json={"images": []})
     aioclient_mock.get(
         f"{API}/order/checkout-forms/29b6a6e0-aaaa/shipments",
         json={"shipments": [{"id": "s1", "waybill": "6200001", "carrierId": "INPOST", "carrierName": "InPost"}]},
@@ -367,7 +377,18 @@ async def test_tracking(hass: HomeAssistant, aioclient_mock) -> None:
 
 async def test_tracking_forbidden_does_not_break(hass: HomeAssistant, aioclient_mock) -> None:
     aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/sale/product-offers/18859203327", json={"images": []})
+    aioclient_mock.get(f"{API}/sale/product-offers/18859203328", json={"images": []})
     aioclient_mock.get(f"{API}/order/checkout-forms/29b6a6e0-aaaa/shipments", status=403, json={})
     await _setup_with_order(hass, aioclient_mock)
     st = hass.states.get("sensor.allegro_zamowienia")
     assert st.state == "1" and st.attributes["order_groups"][0]["tracking_status"] is None
+
+
+async def test_images_forbidden_does_not_break(hass: HomeAssistant, aioclient_mock) -> None:
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/order/checkout-forms/29b6a6e0-aaaa/shipments", json={"shipments": []})
+    aioclient_mock.get(f"{API}/sale/product-offers/18859203327", status=403, json={})
+    await _setup_with_order(hass, aioclient_mock)
+    st = hass.states.get("sensor.allegro_zamowienia")
+    assert st.state == "1" and st.attributes["order_groups"][0]["items"][0]["image"] is None
