@@ -39,6 +39,7 @@ const DEFAULTS = {
   show_tracking: true,
   show_status_select: true,
   font_size: 14,
+  background: "tint",
   product_click: "order",
   order_url: "https://allegro.pl/moje-allegro/sprzedaz/zamowienia/{order_id}",
   empty_text: "Brak zamówień do wysłania 🎉",
@@ -78,6 +79,21 @@ class AllegroOrdersCard extends HTMLElement {
           ],
         },
         {
+          name: "background",
+          selector: {
+            select: {
+              mode: "dropdown",
+              custom_value: true,
+              options: [
+                { value: "tint", label: "Delikatny kolor statusu" },
+                { value: "card", label: "Jak tło karty (z ramką)" },
+                { value: "theme", label: "Z motywu (tło drugiego planu)" },
+                { value: "none", label: "Przezroczyste" },
+              ],
+            },
+          },
+        },
+        {
           name: "product_click",
           selector: {
             select: {
@@ -104,6 +120,7 @@ class AllegroOrdersCard extends HTMLElement {
           show_tracking: "Status przesyłki",
           show_status_select: "Zmiana statusu z karty",
           font_size: "Wielkość czcionki",
+          background: "Tło zamówień (albo własny kolor CSS)",
           image_size: "Wielkość zdjęć",
           product_click: "Kliknięcie w produkt",
           order_url: "Adres zamówienia ({order_id})",
@@ -112,7 +129,9 @@ class AllegroOrdersCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { entity: DEFAULTS.entity };
+    // pełne wartości domyślne – edytor wizualny pokazuje wtedy prawdziwy stan przełączników
+    const { empty_text, ...rest } = DEFAULTS;
+    return { ...rest };
   }
 
   setConfig(config) {
@@ -148,6 +167,19 @@ class AllegroOrdersCard extends HTMLElement {
     return null;
   }
 
+  _bg() {
+    // tło bloku zamówienia; --c = kolor statusu danego zamówienia
+    const b = String(this._config.background || "tint").trim();
+    const map = {
+      tint: "--aoc-bg: color-mix(in srgb, var(--c) 10%, var(--ha-card-background, var(--card-background-color, transparent)));",
+      card: "--aoc-bg: var(--ha-card-background, var(--card-background-color)); --aoc-border: 1px solid var(--divider-color, rgba(127,127,127,.3));",
+      theme: "--aoc-bg: var(--secondary-background-color, rgba(127,127,127,.08));",
+      none: "--aoc-bg: transparent; --aoc-border: 1px solid var(--divider-color, rgba(127,127,127,.3));",
+    };
+    if (map[b]) return map[b];
+    return `--aoc-bg: ${b.replace(/[;{}<>"]/g, "")};`; // własny kolor, np. #222 albo rgba(...)
+  }
+
   _urgent(o) {
     if (!o.dispatch_by_iso) return "";
     const left = new Date(o.dispatch_by_iso) - Date.now();
@@ -178,7 +210,7 @@ class AllegroOrdersCard extends HTMLElement {
     const total = st?.attributes?.total_value;
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
-      <ha-card style="--aoc-font:${Number(c.font_size) || 14}px; --aoc-img:${Number(c.image_size) || 56}px">
+      <ha-card style="--aoc-font:${Number(c.font_size) || 14}px; --aoc-img:${Number(c.image_size) || 56}px; ${this._bg()}">
         ${
           c.title
             ? `<div class="head"><span>${esc(c.title)}</span>${
@@ -285,15 +317,17 @@ const STYLE = `
   .head .sum { font-size:.75em; color: var(--secondary-text-color); font-weight:400; }
   .list { padding: 0 8px 8px; }
   .empty { padding: 16px; color: var(--secondary-text-color); }
-  .order { border-left: 4px solid var(--c); border-radius: 10px; margin: 8px 0; padding: 8px 10px 8px 10px;
-           background: var(--secondary-background-color, rgba(127,127,127,.08)); }
+  .order { border: var(--aoc-border, 0); border-left: 4px solid var(--c); border-radius: 10px; margin: 8px 0;
+           padding: 8px 10px; background: var(--aoc-bg); color: var(--primary-text-color); }
   .top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .lp { min-width: 1.6em; height:1.6em; border-radius: 50%; background: var(--c); color: #fff; font-weight: 700;
         display:inline-flex; align-items:center; justify-content:center; font-size:.85em; }
   .date { font-weight:600; }
   .ship { color: var(--secondary-text-color); font-size:.9em; flex:1; min-width: 8em; }
-  .status { display:inline-flex; align-items:center; gap:4px; color: var(--c); font-weight:600; font-size:.9em;
-            border:1px solid var(--c); border-radius: 999px; padding: 2px 4px 2px 8px; }
+  .status { display:inline-flex; align-items:center; gap:4px; font-weight:600; font-size:.9em;
+            color: color-mix(in srgb, var(--c) 70%, var(--primary-text-color, #000));
+            border:1px solid var(--c); border-radius: 999px; padding: 2px 4px 2px 8px;
+            background: color-mix(in srgb, var(--c) 14%, var(--ha-card-background, var(--card-background-color, #fff))); }
   .status ha-icon { --mdc-icon-size: 1.15em; }
   .status select { background: transparent; color: inherit; font: inherit; border: 0; outline: none; cursor: pointer; padding: 2px 4px; }
   .status select option { color: var(--primary-text-color); background: var(--card-background-color); }
