@@ -48,6 +48,9 @@ CARD_URL = f"/{DOMAIN}/allegro-orders-card.js"
 
 async def _register_card(hass: HomeAssistant) -> None:
     """Karta Lovelace dostarczana razem z integracją (bez ręcznego dodawania zasobu)."""
+    if getattr(hass, "http", None) is None or hass.data.get(f"{DOMAIN}_card"):
+        return
+    hass.data[f"{DOMAIN}_card"] = True
     from pathlib import Path
 
     from homeassistant.components.frontend import add_extra_js_url
@@ -62,8 +65,7 @@ async def _register_card(hass: HomeAssistant) -> None:
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    if getattr(hass, "http", None) is not None:
-        await _register_card(hass)
+    await _register_card(hass)
     async def _set_status(call: ServiceCall) -> None:
         entries = [
             e for e in hass.config_entries.async_loaded_entries(DOMAIN)
@@ -97,6 +99,8 @@ async def async_change_status(coordinator: AllegroOrdersCoordinator, order_id: s
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AllegroConfigEntry) -> bool:
+    # także tutaj – gdy integrację dodano/zaktualizowano bez restartu HA
+    await _register_card(hass)
     if not entry.data.get(CONF_TOKEN):
         raise ConfigEntryAuthFailed("Brak tokenu – zaloguj się do Allegro.")
 
