@@ -41,7 +41,31 @@ Wymaga uprawnienia aplikacji Allegro do zarządzania zamówieniami (`allegro:api
 - maks. liczba zamówień (domyślnie 50),
 - odświeżanie co N minut (domyślnie 5).
 
-## Karta na dashboard
+## Karta `custom:allegro-orders-card`
+
+Integracja sama dostarcza kartę – nie trzeba dodawać zasobu w Lovelace. Po instalacji/aktualizacji odśwież przeglądarkę (Ctrl+F5).
+Dashboard → Edytuj → Dodaj kartę → wyszukaj **„Allegro – zamówienia”** (ma edytor wizualny) albo w YAML:
+
+```yaml
+type: custom:allegro-orders-card
+entity: sensor.allegro_zamowienia
+title: Zamówienia Allegro
+show_numbers: true        # numeracja
+show_images: true         # miniatury zdjęć
+image_size: 56            # px
+show_price: true
+show_message: true        # komentarz kupującego
+show_buyer: false
+show_tracking: true       # status przesyłki
+show_status_select: true  # zmiana statusu z karty (statusy z opcji integracji)
+font_size: 14             # px
+product_click: order      # order | offer | none
+order_url: https://allegro.pl/moje-allegro/sprzedaz/zamowienia/{order_id}
+```
+
+Termin nadania jest pomarańczowy, gdy zostało mniej niż 6 godzin, i czerwony po terminie.
+
+## Karta markdown (alternatywa)
 
 Wklej [`examples/karta_zamowienia.yaml`](examples/karta_zamowienia.yaml) jako kartę w trybie YAML. SKU jest pogrubione.
 

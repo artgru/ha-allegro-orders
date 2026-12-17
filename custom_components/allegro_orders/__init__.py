@@ -43,7 +43,27 @@ SET_STATUS_SCHEMA = vol.Schema(
 )
 
 
+CARD_URL = f"/{DOMAIN}/allegro-orders-card.js"
+
+
+async def _register_card(hass: HomeAssistant) -> None:
+    """Karta Lovelace dostarczana razem z integracją (bez ręcznego dodawania zasobu)."""
+    from pathlib import Path
+
+    from homeassistant.components.frontend import add_extra_js_url
+    from homeassistant.components.http import StaticPathConfig
+    from homeassistant.loader import async_get_integration
+
+    integration = await async_get_integration(hass, DOMAIN)
+    path = Path(__file__).parent / "www" / "allegro-orders-card.js"
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(path), False)])
+    # ?v=… – po aktualizacji przeglądarka pobierze nową wersję karty
+    add_extra_js_url(hass, f"{CARD_URL}?v={integration.version}")
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    if getattr(hass, "http", None) is not None:
+        await _register_card(hass)
     async def _set_status(call: ServiceCall) -> None:
         entries = [
             e for e in hass.config_entries.async_loaded_entries(DOMAIN)

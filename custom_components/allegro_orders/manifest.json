@@ -5,10 +5,14 @@
     "@artgru"
   ],
   "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
   "documentation": "https://github.com/artgru/ha-allegro-orders",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/artgru/ha-allegro-orders/issues",
   "requirements": [],
-  "version": "1.8.0"
+  "version": "1.9.0"
 }

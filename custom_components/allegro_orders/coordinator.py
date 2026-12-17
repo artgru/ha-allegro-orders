@@ -230,6 +230,7 @@ def flatten_orders(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "pickup_point": pickup,
                     "smart": bool(delivery.get("smart")),
                     "dispatch_by": dispatch_to.strftime("%d.%m %H:%M") if dispatch_to else None,
+                    "dispatch_by_iso": dispatch_to.isoformat() if dispatch_to else None,
                     "status": status,
                     "status_label": FULFILLMENT_LABELS.get(status, status),
                     "buyer": buyer,
@@ -248,7 +249,7 @@ def flatten_orders(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 ORDER_KEYS = (
     "order_id", "date", "date_display", "shipping", "pickup_point", "smart",
-    "dispatch_by", "status", "status_label", "buyer", "message", "currency",
+    "dispatch_by", "dispatch_by_iso", "status", "status_label", "buyer", "message", "currency",
     "waybill", "carrier", "tracking_status", "tracking_label", "tracking_description", "tracking_at",
 )
 ITEM_KEYS = ("product", "sku", "quantity", "price", "total", "offer_id", "image")

@@ -392,3 +392,16 @@ async def test_images_forbidden_does_not_break(hass: HomeAssistant, aioclient_mo
     await _setup_with_order(hass, aioclient_mock)
     st = hass.states.get("sensor.allegro_zamowienia")
     assert st.state == "1" and st.attributes["order_groups"][0]["items"][0]["image"] is None
+
+
+async def test_card_served(hass: HomeAssistant, aioclient_mock, hass_client) -> None:
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "http", {})
+    await _setup_with_order(hass, aioclient_mock)
+    client = await hass_client()
+    resp = await client.get("/allegro_orders/allegro-orders-card.js")
+    assert resp.status == 200
+    assert "allegro-orders-card" in await resp.text()
+    attrs = hass.states.get("sensor.allegro_zamowienia").attributes
+    assert [s["code"] for s in attrs["settable_statuses"]] == ["PROCESSING", "READY_FOR_SHIPMENT", "SENT"]
+    assert attrs["order_groups"][0]["dispatch_by_iso"]

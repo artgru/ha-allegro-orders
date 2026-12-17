@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import AllegroConfigEntry
-from .const import DOMAIN
+from .const import CONF_SETTABLE, DEFAULT_SETTABLE, DOMAIN, FULFILLMENT_LABELS, SETTABLE_STATUSES
 from .coordinator import AllegroOrdersCoordinator, group_orders
 
 
@@ -30,7 +30,7 @@ class AllegroOrdersSensor(CoordinatorEntity[AllegroOrdersCoordinator], SensorEnt
     _attr_native_unit_of_measurement = "zamówień"
     _attr_state_class = SensorStateClass.MEASUREMENT
     # lista bywa długa – nie zapisujemy jej w historii (recorder)
-    _unrecorded_attributes = frozenset({"orders", "order_groups", "items"})
+    _unrecorded_attributes = frozenset({"orders", "order_groups", "items", "settable_statuses"})
 
     def __init__(self, coordinator: AllegroOrdersCoordinator, entry: AllegroConfigEntry) -> None:
         super().__init__(coordinator)
@@ -59,4 +59,10 @@ class AllegroOrdersSensor(CoordinatorEntity[AllegroOrdersCoordinator], SensorEnt
             "items": sum(r["quantity"] for r in rows),
             "total_value": round(sum(r["total"] or 0 for r in rows), 2),
             "currency": rows[0]["currency"] if rows else "PLN",
+            # dla karty: statusy, które wolno ustawić (z opcji integracji)
+            "settable_statuses": [
+                {"code": s, "label": FULFILLMENT_LABELS[s]}
+                for s in SETTABLE_STATUSES
+                if s in {str(x).upper() for x in self.coordinator.config_entry.options.get(CONF_SETTABLE, DEFAULT_SETTABLE)}
+            ],
         }
