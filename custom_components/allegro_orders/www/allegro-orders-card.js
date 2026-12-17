@@ -27,6 +27,27 @@ const TRACK_ICON = {
   ISSUE: "mdi:alert",
 };
 
+// Kurier z nazwy metody dostawy – pierwszy pasujący (np. „Allegro One Box, DPD” → DPD)
+const CARRIERS = [
+  ["InPost", /inpost|paczkomat/i],
+  ["DPD", /\bdpd\b/i],
+  ["DHL", /\bdhl\b/i],
+  ["GLS", /\bgls\b/i],
+  ["UPS", /\bups\b/i],
+  ["FedEx", /fedex/i],
+  ["ORLEN Paczka", /orlen/i],
+  ["Poczta Polska", /poczta|pocztex/i],
+  ["One Kurier", /one kurier/i],
+  ["Allegro One", /allegro one/i],
+];
+
+const carrierOf = (o, mode) => {
+  const ship = String(o.shipping || "—");
+  if (mode === "shipping") return ship.replace(/^Allegro\s+/i, "");
+  const hit = CARRIERS.find(([, re]) => re.test(ship));
+  return hit ? hit[0] : ship.replace(/^Allegro\s+/i, "");
+};
+
 const DEFAULTS = {
   entity: "sensor.allegro_zamowienia",
   title: "Zamówienia Allegro",
@@ -38,6 +59,8 @@ const DEFAULTS = {
   show_buyer: false,
   show_tracking: true,
   show_status_select: true,
+  show_filter: true,
+  filter_by: "carrier",
   font_size: 14,
   background: "tint",
   product_click: "order",
@@ -68,6 +91,7 @@ class AllegroOrdersCard extends HTMLElement {
             { name: "show_buyer", selector: { boolean: {} } },
             { name: "show_tracking", selector: { boolean: {} } },
             { name: "show_status_select", selector: { boolean: {} } },
+            { name: "show_filter", selector: { boolean: {} } },
           ],
         },
         {
@@ -77,6 +101,18 @@ class AllegroOrdersCard extends HTMLElement {
             { name: "font_size", selector: { number: { min: 10, max: 24, step: 1, mode: "box", unit_of_measurement: "px" } } },
             { name: "image_size", selector: { number: { min: 24, max: 128, step: 4, mode: "box", unit_of_measurement: "px" } } },
           ],
+        },
+        {
+          name: "filter_by",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "carrier", label: "Kurier (InPost, DPD, DHL…)" },
+                { value: "shipping", label: "Pełna metoda dostawy" },
+              ],
+            },
+          },
         },
         {
           name: "background",
@@ -119,6 +155,8 @@ class AllegroOrdersCard extends HTMLElement {
           show_buyer: "Login kupującego",
           show_tracking: "Status przesyłki",
           show_status_select: "Zmiana statusu z karty",
+          show_filter: "Filtr kurierów",
+          filter_by: "Filtruj według",
           font_size: "Wielkość czcionki",
           background: "Tło zamówień (albo własny kolor CSS)",
           image_size: "Wielkość zdjęć",
@@ -137,6 +175,11 @@ class AllegroOrdersCard extends HTMLElement {
   setConfig(config) {
     this._config = { ...DEFAULTS, ...(config || {}) };
     this._lastState = undefined;
+    try {
+      this._filter = localStorage.getItem(this._storeKey()) || null;
+    } catch (e) {
+      this._filter = null;
+    }
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._render();
   }
@@ -167,6 +210,10 @@ class AllegroOrdersCard extends HTMLElement {
     return null;
   }
 
+  _storeKey() {
+    return `allegro-orders-card:filter:${this._config?.entity}:${this._config?.title || ""}`;
+  }
+
   _bg() {
     // tło bloku zamówienia; --c = kolor statusu danego zamówienia
     const b = String(this._config.background || "tint").trim();
@@ -192,7 +239,15 @@ class AllegroOrdersCard extends HTMLElement {
     if (!this.shadowRoot || !this._config) return;
     const c = this._config;
     const st = this._lastState;
-    const orders = st?.attributes?.order_groups || [];
+    const all = st?.attributes?.order_groups || [];
+    // filtr kurierów: liczniki ze wszystkich zamówień, lista po filtrze
+    const counts = new Map();
+    for (const o of all) {
+      const k = carrierOf(o, c.filter_by);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    if (this._filter && !counts.has(this._filter)) this._filter = null;
+    const orders = this._filter ? all.filter((o) => carrierOf(o, c.filter_by) === this._filter) : all;
     const settable = st?.attributes?.settable_statuses || [];
     const cur = st?.attributes?.currency;
 
@@ -207,7 +262,18 @@ class AllegroOrdersCard extends HTMLElement {
       body = orders.map((o, idx) => this._order(o, idx, settable, cur)).join("");
     }
 
-    const total = st?.attributes?.total_value;
+    const total = this._filter
+      ? orders.reduce((a, o) => a + (o.total || 0), 0)
+      : st?.attributes?.total_value;
+    const filterBar =
+      c.show_filter && counts.size > 1
+        ? `<div class="filters">${[[null, "Wszystkie", all.length], ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, k, n])]
+            .map(
+              ([k, label, n]) =>
+                `<button class="chip${(this._filter ?? null) === k ? " on" : ""}" data-filter="${k === null ? "" : esc(k)}">${esc(label)} <span>${n}</span></button>`,
+            )
+            .join("")}</div>`
+        : "";
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <ha-card style="--aoc-font:${Number(c.font_size) || 14}px; --aoc-img:${Number(c.image_size) || 56}px; ${this._bg()}">
@@ -218,9 +284,19 @@ class AllegroOrdersCard extends HTMLElement {
               }</div>`
             : ""
         }
+        ${filterBar}
         <div class="list">${body}</div>
       </ha-card>`;
 
+    this.shadowRoot.querySelectorAll("button[data-filter]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        this._filter = btn.dataset.filter || null;
+        try {
+          localStorage.setItem(this._storeKey(), this._filter || "");
+        } catch (e) {}
+        this._render();
+      }),
+    );
     this.shadowRoot.querySelectorAll("select[data-order]").forEach((sel) =>
       sel.addEventListener("change", (ev) => this._setStatus(ev.target)),
     );
@@ -316,6 +392,12 @@ const STYLE = `
   .head { display:flex; justify-content:space-between; align-items:baseline; padding:16px 16px 8px; font-size:1.35em; font-weight:500; }
   .head .sum { font-size:.75em; color: var(--secondary-text-color); font-weight:400; }
   .list { padding: 0 8px 8px; }
+  .filters { display:flex; flex-wrap:wrap; gap:6px; padding: 0 16px 4px; }
+  .chip { font: inherit; font-size:.85em; cursor:pointer; border-radius:999px; padding:4px 10px;
+          border:1px solid var(--divider-color, rgba(127,127,127,.4)); background: transparent; color: var(--primary-text-color); }
+  .chip span { opacity:.6; margin-left:2px; }
+  .chip.on { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+  .chip.on span { opacity:.85; }
   .empty { padding: 16px; color: var(--secondary-text-color); }
   .order { border: var(--aoc-border, 0); border-left: 4px solid var(--c); border-radius: 10px; margin: 8px 0;
            padding: 8px 10px; background: var(--aoc-bg); color: var(--primary-text-color); }

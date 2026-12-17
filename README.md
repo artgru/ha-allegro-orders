@@ -58,6 +58,8 @@ show_message: true        # komentarz kupującego
 show_buyer: false
 show_tracking: true       # status przesyłki
 show_status_select: true  # zmiana statusu z karty (statusy z opcji integracji)
+show_filter: true         # filtr kurierów na górze karty
+filter_by: carrier        # carrier (InPost, DPD…) | shipping (pełna metoda dostawy)
 font_size: 14             # px
 background: tint          # tint | card | theme | none | własny kolor CSS (np. "#1c1c1c")
 product_click: order      # order | offer | none
